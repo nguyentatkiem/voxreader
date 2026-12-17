@@ -12,7 +12,6 @@ import '../models/document_models.dart';
 import '../translation/offline_translation_service.dart';
 import '../tts/tts_engine.dart';
 import '../tts/vieneu_nano_engine.dart';
-import '../tts/vieneu_tts_engine.dart';
 import '../tts/voice_pack.dart';
 import '../tts/voice_pack_manager.dart';
 
@@ -172,7 +171,6 @@ class ReaderAudioController extends StateNotifier<ReaderPlaybackState> {
   final VoicePackManager _voiceManager;
   final SherpaPiperTtsEngine _piperEngine;
   final NativeTtsEngine _nativeEngine;
-  final VieNeuTtsEngine _vieNeuEngine;
   final VieNeuNanoOfflineEngine _vieNeuNanoEngine;
   final OfflineTranslationService _translator;
   final AudioPlayer _audioPlayer;
@@ -187,7 +185,6 @@ class ReaderAudioController extends StateNotifier<ReaderPlaybackState> {
     VoicePackManager? voiceManager,
     SherpaPiperTtsEngine? piperEngine,
     NativeTtsEngine? nativeEngine,
-    VieNeuTtsEngine? vieNeuEngine,
     VieNeuNanoOfflineEngine? vieNeuNanoEngine,
     OfflineTranslationService? translator,
     AudioPlayer? audioPlayer,
@@ -196,7 +193,6 @@ class ReaderAudioController extends StateNotifier<ReaderPlaybackState> {
         _voiceManager = voiceManager ?? VoicePackManager(),
         _piperEngine = piperEngine ?? SherpaPiperTtsEngine(),
         _nativeEngine = nativeEngine ?? NativeTtsEngine(),
-        _vieNeuEngine = vieNeuEngine ?? VieNeuTtsEngine(),
         _vieNeuNanoEngine = vieNeuNanoEngine ?? VieNeuNanoOfflineEngine(),
         _translator = translator ?? OfflineTranslationService(),
         _audioPlayer = audioPlayer ?? AudioPlayer(),
@@ -648,25 +644,6 @@ class ReaderAudioController extends StateNotifier<ReaderPlaybackState> {
         return;
       }
 
-      if (voice.isVieNeu) {
-        state = state.copyWith(isSynthesizing: true);
-        final wavPath = await _vieNeuEngine.synthesizeToWav(
-          text: textToSpeak,
-          voiceName: voice.remoteVoiceName ?? 'Mai Anh',
-          cacheKey: '${_cacheKeyFor(voice.id, sentence)}$cacheSuffix',
-        );
-
-        if (token != _playbackSessionToken) return;
-        state = state.copyWith(isSynthesizing: false);
-
-        await _audioPlayer.setFilePath(wavPath);
-        await _audioPlayer.setSpeed(state.speed);
-        unawaited(_audioPlayer.play());
-
-        unawaited(_preSynthesizeUpcoming(voice, token));
-        return;
-      }
-
       if (voice.isNeuralOffline) {
         var loaded = false;
         if (voice.engineType == VoiceEngineType.sherpaKokoro) {
@@ -745,12 +722,6 @@ class ReaderAudioController extends StateNotifier<ReaderPlaybackState> {
             voiceName: voice.remoteVoiceName ?? 'Mai Anh',
             cacheKey: '${_cacheKeyFor(voice.id, upcoming)}$cacheSuffix',
           );
-        } else if (voice.isVieNeu) {
-          await _vieNeuEngine.synthesizeToWav(
-            text: textToSpeak,
-            voiceName: voice.remoteVoiceName ?? 'Mai Anh',
-            cacheKey: '${_cacheKeyFor(voice.id, upcoming)}$cacheSuffix',
-          );
         } else {
           await _piperEngine.synthesizeToWav(
             text: textToSpeak,
@@ -802,7 +773,6 @@ class ReaderAudioController extends StateNotifier<ReaderPlaybackState> {
     _playerSub?.cancel();
     _audioPlayer.dispose();
     _piperEngine.dispose();
-    _vieNeuEngine.dispose();
     unawaited(_vieNeuNanoEngine.dispose());
     unawaited(_translator.dispose());
     super.dispose();

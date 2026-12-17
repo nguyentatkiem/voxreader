@@ -5,7 +5,7 @@ import 'database/app_database.dart';
 import 'models/collection_models.dart';
 import 'models/document_models.dart';
 import 'tts/vieneu_nano_engine.dart';
-import 'tts/vieneu_tts_engine.dart';
+import 'tts/voice_pack.dart';
 import 'tts/voice_pack_manager.dart';
 import '../features/connectors/document_import_service.dart';
 
@@ -13,10 +13,6 @@ final audioHandlerProvider = Provider<VoxAudioHandler?>((ref) => null);
 
 final voicePackManagerProvider = Provider<VoicePackManager>(
   (ref) => VoicePackManager(),
-);
-
-final vieNeuTtsEngineProvider = Provider<VieNeuTtsEngine>(
-  (ref) => VieNeuTtsEngine(),
 );
 
 final vieNeuNanoEngineProvider = Provider<VieNeuNanoOfflineEngine>(
@@ -31,15 +27,162 @@ final readerAudioProvider =
     StateNotifierProvider<ReaderAudioController, ReaderPlaybackState>((ref) {
   final handler = ref.watch(audioHandlerProvider);
   final voiceManager = ref.watch(voicePackManagerProvider);
-  final vieNeuEngine = ref.watch(vieNeuTtsEngineProvider);
   final vieNeuNanoEngine = ref.watch(vieNeuNanoEngineProvider);
   return ReaderAudioController(
     voiceManager: voiceManager,
-    vieNeuEngine: vieNeuEngine,
     vieNeuNanoEngine: vieNeuNanoEngine,
     audioHandler: handler,
   );
 });
+
+class VieNeuNanoDownloadState {
+  final bool isLoading;
+  final bool isInstalled;
+  final bool isDownloading;
+  final double progress;
+  final String statusText;
+  final String? errorMessage;
+  final List<VoicePack> voices;
+
+  const VieNeuNanoDownloadState({
+    this.isLoading = true,
+    this.isInstalled = false,
+    this.isDownloading = false,
+    this.progress = 0.0,
+    this.statusText = '',
+    this.errorMessage,
+    this.voices = const [],
+  });
+
+  VieNeuNanoDownloadState copyWith({
+    bool? isLoading,
+    bool? isInstalled,
+    bool? isDownloading,
+    double? progress,
+    String? statusText,
+    String? errorMessage,
+    bool clearError = false,
+    List<VoicePack>? voices,
+  }) {
+    return VieNeuNanoDownloadState(
+      isLoading: isLoading ?? this.isLoading,
+      isInstalled: isInstalled ?? this.isInstalled,
+      isDownloading: isDownloading ?? this.isDownloading,
+      progress: progress ?? this.progress,
+      statusText: statusText ?? this.statusText,
+      errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
+      voices: voices ?? this.voices,
+    );
+  }
+}
+
+class VieNeuNanoDownloadNotifier
+    extends StateNotifier<VieNeuNanoDownloadState> {
+  final VieNeuNanoOfflineEngine _engine;
+  final Ref _ref;
+  bool _startedAutoCheck = false;
+
+  VieNeuNanoDownloadNotifier(this._engine, this._ref)
+      : super(const VieNeuNanoDownloadState());
+
+  /// Called once when the app opens: loads presets and automatically downloads
+  /// the offline 11-voice VieNeu Nano pack if it is not yet installed.
+  Future<void> initAndAutoDownload() async {
+    if (_startedAutoCheck) return;
+    _startedAutoCheck = true;
+
+    final voices = await _engine.loadPresetVoicePacks();
+    final installed = await _engine.isModelInstalled();
+
+    state = state.copyWith(
+      isLoading: false,
+      isInstalled: installed,
+      voices: voices,
+      clearError: true,
+    );
+
+    if (!installed) {
+      await downloadModel();
+    } else {
+      await _activateDefaultVieNeuIfUsingNative(voices);
+    }
+  }
+
+  Future<void> downloadModel() async {
+    if (state.isDownloading) return;
+    state = state.copyWith(
+      isDownloading: true,
+      progress: 0.01,
+      statusText: 'Đang chuẩn bị tải 11 giọng Việt Offline...',
+      clearError: true,
+    );
+
+    try {
+      await _engine.downloadModel(
+        onProgress: (progress, status) {
+          state = state.copyWith(
+            progress: progress,
+            statusText: status,
+          );
+        },
+      );
+      final voices = state.voices.isNotEmpty
+          ? state.voices
+          : await _engine.loadPresetVoicePacks();
+      state = state.copyWith(
+        isInstalled: true,
+        isDownloading: false,
+        progress: 1.0,
+        statusText: 'Đã sẵn sàng 11 giọng Việt Offline!',
+        voices: voices,
+      );
+      await _activateDefaultVieNeuIfUsingNative(voices);
+    } catch (e) {
+      state = state.copyWith(
+        isDownloading: false,
+        errorMessage: 'Không thể tải gói giọng offline: $e',
+      );
+    }
+  }
+
+  Future<void> deleteModel() async {
+    await _engine.deleteModel();
+    state = state.copyWith(
+      isInstalled: false,
+      isDownloading: false,
+      progress: 0.0,
+      statusText: '',
+      clearError: true,
+    );
+    if (_ref.read(readerAudioProvider).activeVoice.isVieNeuNano) {
+      await _ref
+          .read(readerAudioProvider.notifier)
+          .setActiveVoice(VoiceCatalog.all.first);
+    }
+  }
+
+  Future<void> _activateDefaultVieNeuIfUsingNative(
+    List<VoicePack> voices,
+  ) async {
+    if (voices.isEmpty) return;
+    final active = _ref.read(readerAudioProvider).activeVoice;
+    if (active.isBuiltIn) {
+      final preferred = voices.firstWhere(
+        (v) => v.remoteVoiceName == 'Mai Anh',
+        orElse: () => voices.first,
+      );
+      await _ref.read(readerAudioProvider.notifier).setActiveVoice(preferred);
+    }
+  }
+}
+
+final vieNeuNanoDownloadProvider = StateNotifierProvider<
+    VieNeuNanoDownloadNotifier, VieNeuNanoDownloadState>(
+  (ref) => VieNeuNanoDownloadNotifier(
+    ref.watch(vieNeuNanoEngineProvider),
+    ref,
+  ),
+);
 
 class LibraryNotifier extends StateNotifier<AsyncValue<List<BookDocument>>> {
   final AppDatabase _db;

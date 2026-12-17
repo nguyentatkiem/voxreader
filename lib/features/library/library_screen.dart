@@ -314,6 +314,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   Widget build(BuildContext context) {
     final libraryAsync = ref.watch(libraryProvider);
     final activeVoice = ref.watch(readerAudioProvider).activeVoice;
+    final nanoDownload = ref.watch(vieNeuNanoDownloadProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -368,6 +369,65 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             const LinearProgressIndicator(
               color: AppTheme.primaryBlue,
               backgroundColor: AppTheme.activeHighlightBg,
+            ),
+          if (nanoDownload.isDownloading)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+              decoration: const BoxDecoration(
+                color: AppTheme.activeHighlightBg,
+                border: Border(bottom: BorderSide(color: AppTheme.cardBorder)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: AppTheme.primaryBlue,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          nanoDownload.statusText.isNotEmpty
+                              ? nanoDownload.statusText
+                              : 'Đang tự động tải 11 giọng Việt Offline...',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppTheme.deepNavy,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        '${(nanoDownload.progress * 100).round()}%',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.primaryBlue,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: LinearProgressIndicator(
+                      value: nanoDownload.progress,
+                      minHeight: 4,
+                      backgroundColor: Colors.white,
+                      color: AppTheme.primaryBlue,
+                    ),
+                  ),
+                ],
+              ),
             ),
           Expanded(
             child: libraryAsync.when(

@@ -1,17 +1,19 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/providers.dart';
 import '../collections/collections_screen.dart';
 import '../library/library_screen.dart';
 import '../voices/voice_manager_screen.dart';
 
-class HomeShellScreen extends StatefulWidget {
+class HomeShellScreen extends ConsumerStatefulWidget {
   const HomeShellScreen({super.key});
 
   @override
-  State<HomeShellScreen> createState() => _HomeShellScreenState();
+  ConsumerState<HomeShellScreen> createState() => _HomeShellScreenState();
 }
 
-class _HomeShellScreenState extends State<HomeShellScreen> {
+class _HomeShellScreenState extends ConsumerState<HomeShellScreen> {
   int _selectedIndex = 0;
 
   static const List<Widget> _pages = [
@@ -19,6 +21,14 @@ class _HomeShellScreenState extends State<HomeShellScreen> {
     CollectionsScreen(),
     VoiceManagerScreen(),
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(vieNeuNanoDownloadProvider.notifier).initAndAutoDownload();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
