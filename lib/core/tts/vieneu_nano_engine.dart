@@ -34,7 +34,9 @@ class VieNeuNanoVoicePreset {
 /// Works on BOTH iOS and Android via `flutter_onnxruntime` with zero server cost.
 class VieNeuNanoOfflineEngine {
   static const int sampleRate = 24000;
-  static const String _hfBaseUrl =
+  static const String _primaryBaseUrl =
+      'https://pub-ea09e7340d754e50a7d9d7d5bc18107e.r2.dev/vieneu-v3-nano';
+  static const String _fallbackBaseUrl =
       'https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Nano/resolve/main';
 
   static const List<String> requiredFiles = [
@@ -122,8 +124,14 @@ class VieNeuNanoOfflineEngine {
           'Đang tải $fn (${i + 1}/${requiredFiles.length})...',
         );
 
-        final req = http.Request('GET', Uri.parse('$_hfBaseUrl/$fn'));
-        final res = await client.send(req);
+        http.StreamedResponse res = await client.send(
+          http.Request('GET', Uri.parse('$_primaryBaseUrl/$fn')),
+        );
+        if (res.statusCode < 200 || res.statusCode >= 300) {
+          res = await client.send(
+            http.Request('GET', Uri.parse('$_fallbackBaseUrl/$fn')),
+          );
+        }
         if (res.statusCode < 200 || res.statusCode >= 300) {
           throw Exception('Tải $fn thất bại (HTTP ${res.statusCode})');
         }
