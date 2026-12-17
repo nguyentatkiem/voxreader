@@ -3,25 +3,19 @@ import 'package:voxreader/core/tts/vieneu_g2p.dart';
 import 'package:voxreader/core/tts/voice_pack.dart';
 
 void main() {
-  group('VoiceCatalog Phase 3 voices', () {
-    test('includes Kokoro-82M and lightweight Vietnamese Piper voice', () {
-      final kokoro = VoiceCatalog.byId('kokoro_en_v019');
-      final viLight = VoiceCatalog.byId('piper_vi_25hours_low');
+  group('VieNeu Offline Voice & G2P', () {
+    test('defaults to Mai Anh and reconstructs VieNeu Nano voices by id', () {
+      expect(VoiceCatalog.defaultVoice.voiceName, 'Mai Anh');
 
-      expect(kokoro.engineType, VoiceEngineType.sherpaKokoro);
-      expect(kokoro.isNeuralOffline, true);
-      expect(kokoro.downloadUrl, isNotNull);
+      final nano = VoiceCatalog.byId('vieneu_nano_Trúc Ly');
+      expect(nano.voiceName, 'Trúc Ly');
+      expect(nano.name, 'VieNeu — Trúc Ly');
 
-      expect(viLight.engineType, VoiceEngineType.sherpaPiper);
-      expect(viLight.language, 'vi');
-      expect(viLight.sizeMb, lessThanOrEqualTo(25));
+      final fallback = VoiceCatalog.byId('unknown_id');
+      expect(fallback.voiceName, 'Mai Anh');
     });
 
-    test('reconstructs VieNeu Nano offline voice and normalizes Vietnamese text', () {
-      final nano = VoiceCatalog.byId('vieneu_nano_Trúc Ly');
-      expect(nano.isVieNeuNano, true);
-      expect(nano.remoteVoiceName, 'Trúc Ly');
-
+    test('normalizes Vietnamese numbers and phonemizes text', () {
       expect(
         VieNeuG2p.normalizeVietnameseText('Tốc độ 1.5 và 50%'),
         'Tốc độ một phẩy năm và năm mươi phần trăm',

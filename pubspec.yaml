@@ -29,10 +29,8 @@ dependencies:
   syncfusion_flutter_pdf: ^28.1.33
   http: ^1.3.0
 
-  # On-device TTS & Background Audio
-  sherpa_onnx: ^1.10.39
+  # On-device VieNeu AI TTS & Background Audio
   flutter_onnxruntime: ^1.10.0
-  flutter_tts: ^4.2.2
   just_audio: ^0.9.46
   audio_service: ^0.18.17
   audio_session: ^0.1.25

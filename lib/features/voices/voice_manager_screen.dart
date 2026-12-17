@@ -5,114 +5,39 @@ import '../../core/providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/tts/voice_pack.dart';
 
-class VoiceManagerScreen extends ConsumerStatefulWidget {
+class VoiceManagerScreen extends ConsumerWidget {
   const VoiceManagerScreen({super.key});
 
-  @override
-  ConsumerState<VoiceManagerScreen> createState() => _VoiceManagerScreenState();
-}
-
-class _VoiceManagerScreenState extends ConsumerState<VoiceManagerScreen> {
-  final Map<String, bool> _installedMap = {};
-  final Map<String, double> _downloadProgress = {};
-  final Map<String, String> _downloadStatus = {};
-  bool _loadingOffline = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _refreshInstallStatus();
-  }
-
-  Future<void> _refreshInstallStatus() async {
-    final manager = ref.read(voicePackManagerProvider);
-    final result = <String, bool>{};
-    for (final pack in VoiceCatalog.all) {
-      result[pack.id] = await manager.isInstalled(pack);
-    }
-    if (mounted) {
-      setState(() {
-        _installedMap
-          ..clear()
-          ..addAll(result);
-        _loadingOffline = false;
-      });
-    }
-  }
-
-  Future<void> _downloadVoice(VoicePack pack) async {
-    final manager = ref.read(voicePackManagerProvider);
-    setState(() {
-      _downloadProgress[pack.id] = 0.01;
-      _downloadStatus[pack.id] = 'Đang bắt đầu...';
-    });
-
-    try {
-      await manager.downloadVoicePack(
-        pack,
-        onProgress: (progress, status) {
-          if (mounted) {
-            setState(() {
-              _downloadProgress[pack.id] = progress;
-              _downloadStatus[pack.id] = status;
-            });
-          }
-        },
-      );
-      await _refreshInstallStatus();
-      await _selectVoice(pack);
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Lỗi tải giọng đọc: $e')),
-        );
-      }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _downloadProgress.remove(pack.id);
-          _downloadStatus.remove(pack.id);
-        });
-      }
-    }
-  }
-
-  Future<void> _deleteVoice(VoicePack pack) async {
-    await ref.read(voicePackManagerProvider).deleteVoicePack(pack);
-    await _refreshInstallStatus();
-    if (ref.read(readerAudioProvider).activeVoice.id == pack.id) {
-      await ref
-          .read(readerAudioProvider.notifier)
-          .setActiveVoice(VoiceCatalog.all.first);
-    }
-  }
-
-  Future<void> _selectVoice(VoicePack pack) async {
+  Future<void> _selectVoice(
+    BuildContext context,
+    WidgetRef ref,
+    VoicePack pack,
+  ) async {
     await ref.read(readerAudioProvider.notifier).setActiveVoice(pack);
-    if (mounted) {
+    if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           duration: const Duration(seconds: 2),
-          content: Text('Đã đổi sang giọng: ${pack.name}'),
+          content: Text('Đã chọn giọng đọc: ${pack.voiceName}'),
         ),
       );
     }
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final activeVoice = ref.watch(readerAudioProvider).activeVoice;
     final nanoState = ref.watch(vieNeuNanoDownloadProvider);
     final nanoNotifier = ref.read(vieNeuNanoDownloadProvider.notifier);
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Kho Giọng Đọc Offline'),
+        title: const Text('Giọng đọc VieNeu AI'),
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 96),
         children: [
-          // --- SECTION 1: VIENEU-TTS V3 NANO (100% OFFLINE AUTO-DOWNLOAD) ---
+          // --- HERO STATUS CARD ---
           Container(
             decoration: BoxDecoration(
               gradient: AppTheme.heroGradient,
@@ -141,7 +66,7 @@ class _VoiceManagerScreenState extends ConsumerState<VoiceManagerScreen> {
                         borderRadius: BorderRadius.circular(20),
                       ),
                       child: const Text(
-                        'OFFLINE 100% TRÊN ĐIỆN THOẠI',
+                        'VIENEU AI • 100% OFFLINE',
                         style: TextStyle(
                           color: Colors.white,
                           fontSize: 10.5,
@@ -152,40 +77,46 @@ class _VoiceManagerScreenState extends ConsumerState<VoiceManagerScreen> {
                     ),
                     const Spacer(),
                     if (nanoState.isInstalled)
-                      IconButton(
-                        tooltip: 'Xóa model để giải phóng ~269 MB',
-                        icon: const Icon(
-                          Icons.delete_outline_rounded,
-                          color: Colors.white,
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
                         ),
-                        onPressed: nanoNotifier.deleteModel,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: const Text(
+                          'Đã sẵn sàng',
+                          style: TextStyle(
+                            color: AppTheme.primaryBlue,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                       ),
                   ],
                 ),
-                const SizedBox(height: 10),
-                const Text(
-                  'VieNeu AI — 11 Giọng Tiếng Việt',
-                  style: TextStyle(
+                const SizedBox(height: 12),
+                Text(
+                  'Đang dùng: ${activeVoice.voiceName}',
+                  style: const TextStyle(
                     color: Colors.white,
-                    fontSize: 18,
+                    fontSize: 20,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Tự động tải 1 lần khi mở app, sau đó đọc hoàn toàn offline không cần Internet.',
+                  '11 giọng đọc tiếng Việt AI tự nhiên chạy trực tiếp trên điện thoại, không cần kết nối mạng.',
                   style: TextStyle(
                     color: Colors.white.withValues(alpha: 0.9),
                     fontSize: 13,
                     height: 1.4,
                   ),
                 ),
-                const SizedBox(height: 14),
-                if (nanoState.isLoading)
-                  const Center(
-                    child: CircularProgressIndicator(color: Colors.white),
-                  )
-                else if (nanoState.isDownloading) ...[
+                if (nanoState.isDownloading) ...[
+                  const SizedBox(height: 14),
                   ClipRRect(
                     borderRadius: BorderRadius.circular(6),
                     child: LinearProgressIndicator(
@@ -200,7 +131,8 @@ class _VoiceManagerScreenState extends ConsumerState<VoiceManagerScreen> {
                     '${nanoState.statusText} (${(nanoState.progress * 100).round()}%)',
                     style: const TextStyle(color: Colors.white, fontSize: 12),
                   ),
-                ] else if (!nanoState.isInstalled) ...[
+                ] else if (!nanoState.isInstalled && !nanoState.isLoading) ...[
+                  const SizedBox(height: 14),
                   if (nanoState.errorMessage != null) ...[
                     Text(
                       nanoState.errorMessage!,
@@ -222,150 +154,114 @@ class _VoiceManagerScreenState extends ConsumerState<VoiceManagerScreen> {
                       onPressed: nanoNotifier.downloadModel,
                       icon: const Icon(Icons.download_rounded),
                       label: const Text(
-                        'Tải lại gói 11 giọng VieNeu (~269 MB)',
+                        'Tải gói 11 giọng VieNeu (~269 MB)',
                         style: TextStyle(fontWeight: FontWeight.w700),
                       ),
                     ),
                   ),
-                ] else
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: nanoState.voices.map((pack) {
-                      final isActive = activeVoice.id == pack.id;
-                      return ChoiceChip(
-                        avatar: Icon(
-                          isActive
-                              ? Icons.check_circle
-                              : Icons.record_voice_over_rounded,
-                          size: 16,
-                          color:
-                              isActive ? Colors.white : AppTheme.primaryBlue,
-                        ),
-                        label: Text(pack.remoteVoiceName ?? pack.name),
-                        selected: isActive,
-                        selectedColor: AppTheme.deepNavy,
-                        backgroundColor: Colors.white,
-                        side: BorderSide.none,
-                        labelStyle: TextStyle(
-                          color: isActive ? Colors.white : AppTheme.textPrimary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                        onSelected: (_) => _selectVoice(pack),
-                      );
-                    }).toList(),
-                  ),
+                ],
               ],
             ),
           ),
 
-          const SizedBox(height: 22),
+          const SizedBox(height: 20),
 
-          // --- SECTION 2: OTHER OFFLINE VOICES (OS + PIPER + KOKORO) ---
-          const Text(
-            'Giọng Offline bổ sung (Piper & Kokoro)',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-              color: AppTheme.textPrimary,
-            ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Danh sách giọng VieNeu (${nanoState.voices.length})',
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.textPrimary,
+                ),
+              ),
+              if (nanoState.isInstalled)
+                TextButton.icon(
+                  onPressed: nanoNotifier.deleteModel,
+                  icon: const Icon(Icons.delete_outline, size: 18),
+                  label: const Text('Xóa dữ liệu'),
+                ),
+            ],
           ),
           const SizedBox(height: 10),
-          if (_loadingOffline)
-            const Center(child: CircularProgressIndicator())
-          else
-            ...VoiceCatalog.all.map((pack) {
-              final isInstalled = _installedMap[pack.id] ?? false;
-              final isActive = activeVoice.id == pack.id;
-              final progress = _downloadProgress[pack.id];
-              final statusText = _downloadStatus[pack.id];
 
+          if (nanoState.isLoading)
+            const Padding(
+              padding: EdgeInsets.all(32),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else
+            ...nanoState.voices.map((pack) {
+              final isActive = activeVoice.id == pack.id;
               return Padding(
                 padding: const EdgeInsets.only(bottom: 10),
-                child: Card(
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    side: BorderSide(
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: isActive
+                        ? AppTheme.activeHighlightBg
+                        : AppTheme.pureWhite,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
                       color: isActive
                           ? AppTheme.primaryBlue
                           : AppTheme.cardBorder,
                       width: isActive ? 2 : 1,
                     ),
                   ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    pack.name,
-                                    style: const TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w600,
-                                      color: AppTheme.textPrimary,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    pack.description,
-                                    style: const TextStyle(
-                                      fontSize: 12.5,
-                                      color: AppTheme.textSecondary,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            if (progress != null)
-                              const SizedBox(
-                                width: 24,
-                                height: 24,
-                                child: CircularProgressIndicator(strokeWidth: 2),
-                              )
-                            else if (isInstalled)
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  if (!pack.isBuiltIn)
-                                    IconButton(
-                                      tooltip: 'Xóa gói giọng',
-                                      icon: const Icon(Icons.delete_outline),
-                                      onPressed: () => _deleteVoice(pack),
-                                    ),
-                                  FilledButton.tonal(
-                                    onPressed: isActive
-                                        ? null
-                                        : () => _selectVoice(pack),
-                                    child: Text(isActive ? 'Đang dùng' : 'Chọn'),
-                                  ),
-                                ],
-                              )
-                            else
-                              FilledButton.icon(
-                                onPressed: () => _downloadVoice(pack),
-                                icon: const Icon(Icons.download, size: 18),
-                                label: Text('${pack.sizeMb} MB'),
-                              ),
-                          ],
-                        ),
-                        if (progress != null) ...[
-                          const SizedBox(height: 10),
-                          LinearProgressIndicator(value: progress),
-                          const SizedBox(height: 4),
-                          Text(
-                            statusText ?? '',
-                            style: const TextStyle(fontSize: 12),
-                          ),
-                        ],
-                      ],
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 6,
                     ),
+                    leading: Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        gradient: isActive
+                            ? AppTheme.heroGradient
+                            : AppTheme.bookCoverGradient(pack.voiceName),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(
+                        Icons.record_voice_over_rounded,
+                        color: Colors.white,
+                        size: 22,
+                      ),
+                    ),
+                    title: Text(
+                      pack.voiceName,
+                      style: const TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.textPrimary,
+                      ),
+                    ),
+                    subtitle: Text(
+                      pack.description,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: AppTheme.textSecondary,
+                      ),
+                    ),
+                    trailing: isActive
+                        ? const Icon(
+                            Icons.check_circle_rounded,
+                            color: AppTheme.primaryBlue,
+                            size: 26,
+                          )
+                        : FilledButton.tonal(
+                            onPressed: nanoState.isInstalled
+                                ? () => _selectVoice(context, ref, pack)
+                                : null,
+                            child: const Text('Chọn'),
+                          ),
+                    onTap: nanoState.isInstalled
+                        ? () => _selectVoice(context, ref, pack)
+                        : null,
                   ),
                 ),
               );

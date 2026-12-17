@@ -6,14 +6,9 @@ import 'models/collection_models.dart';
 import 'models/document_models.dart';
 import 'tts/vieneu_nano_engine.dart';
 import 'tts/voice_pack.dart';
-import 'tts/voice_pack_manager.dart';
 import '../features/connectors/document_import_service.dart';
 
 final audioHandlerProvider = Provider<VoxAudioHandler?>((ref) => null);
-
-final voicePackManagerProvider = Provider<VoicePackManager>(
-  (ref) => VoicePackManager(),
-);
 
 final vieNeuNanoEngineProvider = Provider<VieNeuNanoOfflineEngine>(
   (ref) => VieNeuNanoOfflineEngine(),
@@ -26,10 +21,8 @@ final documentImportServiceProvider = Provider<DocumentImportService>(
 final readerAudioProvider =
     StateNotifierProvider<ReaderAudioController, ReaderPlaybackState>((ref) {
   final handler = ref.watch(audioHandlerProvider);
-  final voiceManager = ref.watch(voicePackManagerProvider);
   final vieNeuNanoEngine = ref.watch(vieNeuNanoEngineProvider);
   return ReaderAudioController(
-    voiceManager: voiceManager,
     vieNeuNanoEngine: vieNeuNanoEngine,
     audioHandler: handler,
   );
@@ -79,10 +72,9 @@ class VieNeuNanoDownloadState {
 class VieNeuNanoDownloadNotifier
     extends StateNotifier<VieNeuNanoDownloadState> {
   final VieNeuNanoOfflineEngine _engine;
-  final Ref _ref;
   bool _startedAutoCheck = false;
 
-  VieNeuNanoDownloadNotifier(this._engine, this._ref)
+  VieNeuNanoDownloadNotifier(this._engine)
       : super(const VieNeuNanoDownloadState());
 
   /// Called once when the app opens: loads presets and automatically downloads
@@ -103,8 +95,6 @@ class VieNeuNanoDownloadNotifier
 
     if (!installed) {
       await downloadModel();
-    } else {
-      await _activateDefaultVieNeuIfUsingNative(voices);
     }
   }
 
@@ -136,7 +126,6 @@ class VieNeuNanoDownloadNotifier
         statusText: 'Đã sẵn sàng 11 giọng Việt Offline!',
         voices: voices,
       );
-      await _activateDefaultVieNeuIfUsingNative(voices);
     } catch (e) {
       state = state.copyWith(
         isDownloading: false,
@@ -154,25 +143,6 @@ class VieNeuNanoDownloadNotifier
       statusText: '',
       clearError: true,
     );
-    if (_ref.read(readerAudioProvider).activeVoice.isVieNeuNano) {
-      await _ref
-          .read(readerAudioProvider.notifier)
-          .setActiveVoice(VoiceCatalog.all.first);
-    }
-  }
-
-  Future<void> _activateDefaultVieNeuIfUsingNative(
-    List<VoicePack> voices,
-  ) async {
-    if (voices.isEmpty) return;
-    final active = _ref.read(readerAudioProvider).activeVoice;
-    if (active.isBuiltIn) {
-      final preferred = voices.firstWhere(
-        (v) => v.remoteVoiceName == 'Mai Anh',
-        orElse: () => voices.first,
-      );
-      await _ref.read(readerAudioProvider.notifier).setActiveVoice(preferred);
-    }
   }
 }
 
@@ -180,7 +150,6 @@ final vieNeuNanoDownloadProvider = StateNotifierProvider<
     VieNeuNanoDownloadNotifier, VieNeuNanoDownloadState>(
   (ref) => VieNeuNanoDownloadNotifier(
     ref.watch(vieNeuNanoEngineProvider),
-    ref,
   ),
 );
 

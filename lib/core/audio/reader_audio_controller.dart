@@ -10,10 +10,8 @@ import '../database/app_database.dart';
 import '../models/annotation_models.dart';
 import '../models/document_models.dart';
 import '../translation/offline_translation_service.dart';
-import '../tts/tts_engine.dart';
 import '../tts/vieneu_nano_engine.dart';
 import '../tts/voice_pack.dart';
-import '../tts/voice_pack_manager.dart';
 
 class ReaderPlaybackState {
   final BookDocument? document;
@@ -165,12 +163,10 @@ class VoxAudioHandler extends BaseAudioHandler {
 
 class ReaderAudioController extends StateNotifier<ReaderPlaybackState> {
   static const _speedPrefKey = 'voxreader_playback_speed';
+  static const _activeVoicePrefKey = 'voxreader_active_voice_id';
   static const int _preSynthLookahead = 2;
 
   final AppDatabase _db;
-  final VoicePackManager _voiceManager;
-  final SherpaPiperTtsEngine _piperEngine;
-  final NativeTtsEngine _nativeEngine;
   final VieNeuNanoOfflineEngine _vieNeuNanoEngine;
   final OfflineTranslationService _translator;
   final AudioPlayer _audioPlayer;
@@ -182,22 +178,16 @@ class ReaderAudioController extends StateNotifier<ReaderPlaybackState> {
 
   ReaderAudioController({
     AppDatabase? db,
-    VoicePackManager? voiceManager,
-    SherpaPiperTtsEngine? piperEngine,
-    NativeTtsEngine? nativeEngine,
     VieNeuNanoOfflineEngine? vieNeuNanoEngine,
     OfflineTranslationService? translator,
     AudioPlayer? audioPlayer,
     VoxAudioHandler? audioHandler,
   })  : _db = db ?? AppDatabase.instance,
-        _voiceManager = voiceManager ?? VoicePackManager(),
-        _piperEngine = piperEngine ?? SherpaPiperTtsEngine(),
-        _nativeEngine = nativeEngine ?? NativeTtsEngine(),
         _vieNeuNanoEngine = vieNeuNanoEngine ?? VieNeuNanoOfflineEngine(),
         _translator = translator ?? OfflineTranslationService(),
         _audioPlayer = audioPlayer ?? AudioPlayer(),
         _audioHandler = audioHandler,
-        super(ReaderPlaybackState(activeVoice: VoiceCatalog.all.first)) {
+        super(ReaderPlaybackState(activeVoice: VoiceCatalog.defaultVoice)) {
     _init();
   }
 
@@ -206,10 +196,10 @@ class ReaderAudioController extends StateNotifier<ReaderPlaybackState> {
     final session = await AudioSession.instance;
     await session.configure(const AudioSessionConfiguration.speech());
 
-    // Restore saved voice & speed
+    // Restore saved VieNeu voice & speed
     final prefs = await SharedPreferences.getInstance();
     final savedSpeed = prefs.getDouble(_speedPrefKey) ?? 1.0;
-    final savedVoiceId = await _voiceManager.getActiveVoiceId();
+    final savedVoiceId = prefs.getString(_activeVoicePrefKey) ?? '';
     final voice = VoiceCatalog.byId(savedVoiceId);
 
     state = state.copyWith(speed: savedSpeed, activeVoice: voice);
@@ -331,7 +321,8 @@ class ReaderAudioController extends StateNotifier<ReaderPlaybackState> {
   Future<void> setActiveVoice(VoicePack pack) async {
     final wasPlaying = state.isPlaying;
     await pause();
-    await _voiceManager.setActiveVoiceId(pack.id);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_activeVoicePrefKey, pack.id);
     state = state.copyWith(activeVoice: pack, clearError: true);
 
     if (wasPlaying) {
@@ -625,79 +616,26 @@ class ReaderAudioController extends StateNotifier<ReaderPlaybackState> {
       }
       if (token != _playbackSessionToken) return;
 
-      if (voice.isVieNeuNano) {
-        state = state.copyWith(isSynthesizing: true);
-        final wavPath = await _vieNeuNanoEngine.synthesizeToWav(
-          text: textToSpeak,
-          voiceName: voice.remoteVoiceName ?? 'Mai Anh',
-          cacheKey: '${_cacheKeyFor(voice.id, sentence)}$cacheSuffix',
-        );
-
-        if (token != _playbackSessionToken) return;
-        state = state.copyWith(isSynthesizing: false);
-
-        await _audioPlayer.setFilePath(wavPath);
-        await _audioPlayer.setSpeed(state.speed);
-        unawaited(_audioPlayer.play());
-
-        unawaited(_preSynthesizeUpcoming(voice, token));
-        return;
-      }
-
-      if (voice.isNeuralOffline) {
-        var loaded = false;
-        if (voice.engineType == VoiceEngineType.sherpaKokoro) {
-          final kokoroPaths = await _voiceManager.resolveKokoroPaths(voice);
-          if (kokoroPaths != null) {
-            state = state.copyWith(isSynthesizing: true);
-            await _piperEngine.loadKokoroVoice(pack: voice, paths: kokoroPaths);
-            loaded = true;
-          }
-        } else {
-          final piperPaths = await _voiceManager.resolvePiperPaths(voice);
-          if (piperPaths != null) {
-            state = state.copyWith(isSynthesizing: true);
-            await _piperEngine.loadVoice(pack: voice, paths: piperPaths);
-            loaded = true;
-          }
-        }
-
-        if (loaded) {
-          final wavPath = await _piperEngine.synthesizeToWav(
-            text: textToSpeak,
-            cacheKey: '${_cacheKeyFor(voice.id, sentence)}$cacheSuffix',
-            speakerId: voice.defaultSpeakerId,
-          );
-
-          if (token != _playbackSessionToken) return;
-          state = state.copyWith(isSynthesizing: false);
-
-          await _audioPlayer.setFilePath(wavPath);
-          await _audioPlayer.setSpeed(state.speed);
-          unawaited(_audioPlayer.play());
-
-          // Pre-synthesize upcoming sentences in the background for gapless reading
-          unawaited(_preSynthesizeUpcoming(voice, token));
-          return;
-        }
-      }
-
-      // Fallback to built-in OS Native TTS
-      await _nativeEngine.init(
-        localeCode: voice.localeCode,
-        onComplete: () {
-          if (token == _playbackSessionToken && state.isPlaying) {
-            _advanceAfterSentenceCompleted();
-          }
-        },
+      state = state.copyWith(isSynthesizing: true);
+      final wavPath = await _vieNeuNanoEngine.synthesizeToWav(
+        text: textToSpeak,
+        voiceName: voice.voiceName,
+        cacheKey: '${_cacheKeyFor(voice.id, sentence)}$cacheSuffix',
       );
+
       if (token != _playbackSessionToken) return;
-      await _nativeEngine.speak(textToSpeak, speed: state.speed);
+      state = state.copyWith(isSynthesizing: false);
+
+      await _audioPlayer.setFilePath(wavPath);
+      await _audioPlayer.setSpeed(state.speed);
+      unawaited(_audioPlayer.play());
+
+      unawaited(_preSynthesizeUpcoming(voice, token));
     } catch (e) {
       state = state.copyWith(
         isPlaying: false,
         isSynthesizing: false,
-        errorMessage: 'Lỗi phát giọng đọc: $e',
+        errorMessage: 'Lỗi phát giọng VieNeu: $e',
       );
     }
   }
@@ -716,19 +654,11 @@ class ReaderAudioController extends StateNotifier<ReaderPlaybackState> {
           textToSpeak = await translateSentence(upcoming);
           cacheSuffix = '_tr_${state.targetTranslationLang}';
         }
-        if (voice.isVieNeuNano) {
-          await _vieNeuNanoEngine.synthesizeToWav(
-            text: textToSpeak,
-            voiceName: voice.remoteVoiceName ?? 'Mai Anh',
-            cacheKey: '${_cacheKeyFor(voice.id, upcoming)}$cacheSuffix',
-          );
-        } else {
-          await _piperEngine.synthesizeToWav(
-            text: textToSpeak,
-            cacheKey: '${_cacheKeyFor(voice.id, upcoming)}$cacheSuffix',
-            speakerId: voice.defaultSpeakerId,
-          );
-        }
+        await _vieNeuNanoEngine.synthesizeToWav(
+          text: textToSpeak,
+          voiceName: voice.voiceName,
+          cacheKey: '${_cacheKeyFor(voice.id, upcoming)}$cacheSuffix',
+        );
       } catch (_) {
         // Ignore background pre-synth errors; main loop will handle if needed.
       }
@@ -750,7 +680,6 @@ class ReaderAudioController extends StateNotifier<ReaderPlaybackState> {
 
   Future<void> _stopAudioEngines() async {
     await _audioPlayer.stop();
-    await _nativeEngine.stop();
   }
 
   Future<void> _saveProgress() async {
@@ -772,7 +701,6 @@ class ReaderAudioController extends StateNotifier<ReaderPlaybackState> {
     _sleepTimer?.cancel();
     _playerSub?.cancel();
     _audioPlayer.dispose();
-    _piperEngine.dispose();
     unawaited(_vieNeuNanoEngine.dispose());
     unawaited(_translator.dispose());
     super.dispose();
