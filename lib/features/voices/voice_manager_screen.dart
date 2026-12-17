@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/providers.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/tts/voice_pack.dart';
 
 class VoiceManagerScreen extends ConsumerStatefulWidget {
@@ -17,8 +18,16 @@ class _VoiceManagerScreenState extends ConsumerState<VoiceManagerScreen> {
   final Map<String, double> _downloadProgress = {};
   final Map<String, String> _downloadStatus = {};
 
+  // VieNeu v3 Nano (100% Offline On-Device, 11 voices)
+  List<VoicePack> _nanoVoices = [];
+  bool _nanoInstalled = false;
+  bool _loadingNano = true;
+  double? _nanoDownloadProgress;
+  String? _nanoDownloadStatus;
+
+  // VieNeu v3 Turbo (Optional Mac LAN Server, 25 voices)
   List<VoicePack> _vieNeuVoices = [];
-  bool _loadingVieNeu = true;
+  bool _loadingVieNeu = false;
   String? _vieNeuError;
   bool _loadingOffline = true;
 
@@ -38,9 +47,75 @@ class _VoiceManagerScreenState extends ConsumerState<VoiceManagerScreen> {
     final vieNeu = ref.read(vieNeuTtsEngineProvider);
     _serverUrlController.text = await vieNeu.getServerUrl();
     await Future.wait([
-      _refreshVieNeuVoices(),
+      _refreshNanoStatus(),
       _refreshInstallStatus(),
+      _refreshVieNeuVoices(),
     ]);
+  }
+
+  Future<void> _refreshNanoStatus() async {
+    final nano = ref.read(vieNeuNanoEngineProvider);
+    final installed = await nano.isModelInstalled();
+    final voices = await nano.loadPresetVoicePacks();
+    if (mounted) {
+      setState(() {
+        _nanoInstalled = installed;
+        _nanoVoices = voices;
+        _loadingNano = false;
+      });
+    }
+  }
+
+  Future<void> _downloadNanoModel() async {
+    final nano = ref.read(vieNeuNanoEngineProvider);
+    setState(() {
+      _nanoDownloadProgress = 0.01;
+      _nanoDownloadStatus = 'Đang kết nối HuggingFace...';
+    });
+
+    try {
+      await nano.downloadModel(
+        onProgress: (progress, status) {
+          if (mounted) {
+            setState(() {
+              _nanoDownloadProgress = progress;
+              _nanoDownloadStatus = status;
+            });
+          }
+        },
+      );
+      await _refreshNanoStatus();
+      if (_nanoVoices.isNotEmpty) {
+        final defaultVoice = _nanoVoices.firstWhere(
+          (v) => v.remoteVoiceName == 'Mai Anh',
+          orElse: () => _nanoVoices.first,
+        );
+        await _selectVoice(defaultVoice);
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Lỗi tải VieNeu Nano: $e')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _nanoDownloadProgress = null;
+          _nanoDownloadStatus = null;
+        });
+      }
+    }
+  }
+
+  Future<void> _deleteNanoModel() async {
+    await ref.read(vieNeuNanoEngineProvider).deleteModel();
+    await _refreshNanoStatus();
+    if (ref.read(readerAudioProvider).activeVoice.isVieNeuNano) {
+      await ref
+          .read(readerAudioProvider.notifier)
+          .setActiveVoice(VoiceCatalog.all.first);
+    }
   }
 
   Future<void> _refreshVieNeuVoices() async {
@@ -65,8 +140,7 @@ class _VoiceManagerScreenState extends ConsumerState<VoiceManagerScreen> {
         setState(() {
           _vieNeuVoices = [];
           _loadingVieNeu = false;
-          _vieNeuError =
-              'Chưa kết nối được VieNeu Server ($url). Hãy chắc chắn iPhone & Mac chung Wi-Fi.';
+          _vieNeuError = 'Chưa kết nối máy chủ LAN ($url).';
         });
       }
     }
@@ -108,12 +182,7 @@ class _VoiceManagerScreenState extends ConsumerState<VoiceManagerScreen> {
         },
       );
       await _refreshInstallStatus();
-      await ref.read(readerAudioProvider.notifier).setActiveVoice(pack);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Đã tải và chọn giọng: ${pack.name}')),
-        );
-      }
+      await _selectVoice(pack);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -155,122 +224,166 @@ class _VoiceManagerScreenState extends ConsumerState<VoiceManagerScreen> {
   @override
   Widget build(BuildContext context) {
     final activeVoice = ref.watch(readerAudioProvider).activeVoice;
-    final colorScheme = Theme.of(context).colorScheme;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Kho Giọng Đọc'),
-        actions: [
-          IconButton(
-            tooltip: 'Tải lại danh sách VieNeu',
-            icon: const Icon(Icons.refresh),
-            onPressed: _refreshVieNeuVoices,
-          ),
-        ],
+        title: const Text('Kho Giọng Đọc AI'),
       ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 96),
         children: [
-          // --- SECTION 1: VIENEU-TTS V3 TURBO (MAC SERVER) ---
-          Row(
-            children: [
-              Icon(Icons.auto_awesome, color: colorScheme.primary, size: 20),
-              const SizedBox(width: 8),
-              const Expanded(
-                child: Text(
-                  'VieNeu-TTS v3 Turbo (Giọng hay trên Mac)',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          // --- SECTION 1: VIENEU-TTS V3 NANO (100% OFFLINE ON-DEVICE) ---
+          Container(
+            decoration: BoxDecoration(
+              gradient: AppTheme.heroGradient,
+              borderRadius: BorderRadius.circular(20),
+              boxShadow: [
+                BoxShadow(
+                  color: AppTheme.primaryBlue.withValues(alpha: 0.22),
+                  blurRadius: 14,
+                  offset: const Offset(0, 6),
                 ),
-              ),
-              if (!_loadingVieNeu && _vieNeuVoices.isNotEmpty)
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: Colors.green.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(12),
+              ],
+            ),
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.22),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: const Text(
+                        'OFFLINE 100% TRÊN ĐIỆN THOẠI',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+                    ),
+                    const Spacer(),
+                    if (_nanoInstalled)
+                      IconButton(
+                        tooltip: 'Xóa model để giải phóng ~269 MB',
+                        icon: const Icon(
+                          Icons.delete_outline_rounded,
+                          color: Colors.white,
+                        ),
+                        onPressed: _deleteNanoModel,
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                const Text(
+                  'VieNeu-TTS v3 Nano (11 Giọng Việt AI)',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
                   ),
-                  child: Text(
-                    '${_vieNeuVoices.length} giọng',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.green,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Tải 1 lần (~269 MB) dùng mãi mãi không cần mạng hay máy chủ. Chạy trực tiếp trên chip điện thoại.',
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.9),
+                    fontSize: 13,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                if (_loadingNano)
+                  const Center(
+                    child: CircularProgressIndicator(color: Colors.white),
+                  )
+                else if (_nanoDownloadProgress != null) ...[
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: LinearProgressIndicator(
+                      value: _nanoDownloadProgress,
+                      minHeight: 7,
+                      backgroundColor: Colors.white.withValues(alpha: 0.25),
+                      color: Colors.white,
                     ),
                   ),
-                ),
-            ],
+                  const SizedBox(height: 6),
+                  Text(
+                    _nanoDownloadStatus ?? 'Đang tải...',
+                    style: const TextStyle(color: Colors.white, fontSize: 12),
+                  ),
+                ] else if (!_nanoInstalled)
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: Colors.white,
+                        foregroundColor: AppTheme.primaryBlue,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                      ),
+                      onPressed: _downloadNanoModel,
+                      icon: const Icon(Icons.download_rounded),
+                      label: const Text(
+                        'Tải gói 11 giọng VieNeu Offline (~269 MB)',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  )
+                else
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: _nanoVoices.map((pack) {
+                      final isActive = activeVoice.id == pack.id;
+                      return ChoiceChip(
+                        avatar: Icon(
+                          isActive
+                              ? Icons.check_circle
+                              : Icons.record_voice_over_rounded,
+                          size: 16,
+                          color: isActive
+                              ? Colors.white
+                              : AppTheme.primaryBlue,
+                        ),
+                        label: Text(pack.remoteVoiceName ?? pack.name),
+                        selected: isActive,
+                        selectedColor: AppTheme.deepNavy,
+                        backgroundColor: Colors.white,
+                        side: BorderSide.none,
+                        labelStyle: TextStyle(
+                          color: isActive
+                              ? Colors.white
+                              : AppTheme.textPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        onSelected: (_) => _selectVoice(pack),
+                      );
+                    }).toList(),
+                  ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 22),
+
+          // --- SECTION 2: OTHER OFFLINE VOICES (OS + PIPER + KOKORO) ---
+          const Text(
+            'Giọng Offline gọn nhẹ khác (Piper & Kokoro)',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: AppTheme.textPrimary,
+            ),
           ),
           const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _serverUrlController,
-                  keyboardType: TextInputType.url,
-                  decoration: InputDecoration(
-                    labelText: 'Địa chỉ VieNeu Server',
-                    hintText: 'http://192.168.0.177:8000',
-                    isDense: true,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              FilledButton(
-                onPressed: _loadingVieNeu ? null : _refreshVieNeuVoices,
-                child: const Text('Kết nối'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          if (_loadingVieNeu)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 16),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (_vieNeuError != null)
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: colorScheme.errorContainer.withValues(alpha: 0.4),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                _vieNeuError!,
-                style: TextStyle(fontSize: 13, color: colorScheme.error),
-              ),
-            )
-          else
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: _vieNeuVoices.map((pack) {
-                final isActive = activeVoice.id == pack.id;
-                return ChoiceChip(
-                  avatar: Icon(
-                    isActive ? Icons.check_circle : Icons.record_voice_over,
-                    size: 16,
-                  ),
-                  label: Text(pack.remoteVoiceName ?? pack.name),
-                  selected: isActive,
-                  onSelected: (_) => _selectVoice(pack),
-                );
-              }).toList(),
-            ),
-
-          const SizedBox(height: 24),
-          const Divider(),
-          const SizedBox(height: 12),
-
-          // --- SECTION 2: OFFLINE ON-DEVICE VOICES ---
-          const Text(
-            'Giọng Offline ngay trên iPhone (không cần Wi-Fi)',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 12),
           if (_loadingOffline)
             const Center(child: CircularProgressIndicator())
           else
@@ -283,13 +396,12 @@ class _VoiceManagerScreenState extends ConsumerState<VoiceManagerScreen> {
               return Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: Card(
-                  elevation: 0,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
                     side: BorderSide(
                       color: isActive
-                          ? colorScheme.primary
-                          : colorScheme.outlineVariant,
+                          ? AppTheme.primaryBlue
+                          : AppTheme.cardBorder,
                       width: isActive ? 2 : 1,
                     ),
                   ),
@@ -309,14 +421,15 @@ class _VoiceManagerScreenState extends ConsumerState<VoiceManagerScreen> {
                                     style: const TextStyle(
                                       fontSize: 15,
                                       fontWeight: FontWeight.w600,
+                                      color: AppTheme.textPrimary,
                                     ),
                                   ),
                                   const SizedBox(height: 4),
                                   Text(
                                     pack.description,
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      color: colorScheme.onSurfaceVariant,
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      color: AppTheme.textSecondary,
                                     ),
                                   ),
                                 ],
@@ -370,6 +483,75 @@ class _VoiceManagerScreenState extends ConsumerState<VoiceManagerScreen> {
                 ),
               );
             }),
+
+          const SizedBox(height: 12),
+
+          // --- SECTION 3: OPTIONAL VIENEU LAN SERVER (ADVANCED) ---
+          Card(
+            child: ExpansionTile(
+              leading: const Icon(
+                Icons.lan_outlined,
+                color: AppTheme.primaryBlue,
+              ),
+              title: const Text(
+                'VieNeu-TTS v3 Turbo Server (Tuỳ chọn Wi-Fi)',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                _vieNeuVoices.isNotEmpty
+                    ? 'Đã kết nối (${_vieNeuVoices.length} giọng 48 kHz)'
+                    : 'Kết nối máy chủ VieNeu riêng trên máy tính',
+                style: const TextStyle(fontSize: 12),
+              ),
+              childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _serverUrlController,
+                        keyboardType: TextInputType.url,
+                        decoration: const InputDecoration(
+                          labelText: 'Địa chỉ Server',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      onPressed: _loadingVieNeu ? null : _refreshVieNeuVoices,
+                      child: const Text('Kết nối'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                if (_loadingVieNeu)
+                  const Center(child: CircularProgressIndicator())
+                else if (_vieNeuError != null)
+                  Text(
+                    _vieNeuError!,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppTheme.textSecondary,
+                    ),
+                  )
+                else
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: _vieNeuVoices.map((pack) {
+                      final isActive = activeVoice.id == pack.id;
+                      return ChoiceChip(
+                        label: Text(pack.remoteVoiceName ?? pack.name),
+                        selected: isActive,
+                        onSelected: (_) => _selectVoice(pack),
+                      );
+                    }).toList(),
+                  ),
+              ],
+            ),
+          ),
         ],
       ),
     );

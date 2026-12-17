@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:voxreader/core/tts/vieneu_g2p.dart';
 import 'package:voxreader/core/tts/vieneu_tts_engine.dart';
 import 'package:voxreader/core/tts/voice_pack.dart';
 
@@ -39,6 +40,21 @@ void main() {
       final fixedView = ByteData.sublistView(fixed);
       expect(fixedView.getUint32(4, Endian.little), 64 - 8);
       expect(fixedView.getUint32(40, Endian.little), 64 - 44);
+    });
+
+    test('reconstructs VieNeu Nano offline voice and normalizes Vietnamese text', () {
+      final nano = VoiceCatalog.byId('vieneu_nano_Trúc Ly');
+      expect(nano.isVieNeuNano, true);
+      expect(nano.remoteVoiceName, 'Trúc Ly');
+
+      expect(
+        VieNeuG2p.normalizeVietnameseText('Tốc độ 1.5 và 50%'),
+        'Tốc độ một phẩy năm và năm mươi phần trăm',
+      );
+
+      final g2p = VieNeuG2p()
+        ..loadFromMap({'xin': 'sˈin', 'chào': 'tʃˈaː2w'});
+      expect(g2p.phonemize('Xin chào'), 'sˈin tʃˈaː2w.');
     });
   });
 }

@@ -3,6 +3,7 @@ enum VoiceEngineType {
   sherpaPiper,
   sherpaKokoro,
   vieNeuServer,
+  vieNeuNanoOffline,
 }
 
 class VoicePack {
@@ -34,9 +35,33 @@ class VoicePack {
 
   bool get isBuiltIn => engineType == VoiceEngineType.nativeOs;
   bool get isVieNeu => engineType == VoiceEngineType.vieNeuServer;
+  bool get isVieNeuNano => engineType == VoiceEngineType.vieNeuNanoOffline;
   bool get isNeuralOffline =>
       engineType == VoiceEngineType.sherpaPiper ||
       engineType == VoiceEngineType.sherpaKokoro;
+
+  factory VoicePack.vieNeuNano({
+    required String voiceName,
+    String description = '',
+    String gender = '',
+  }) {
+    final descParts = <String>[
+      if (gender.isNotEmpty) gender,
+      if (description.isNotEmpty) description,
+    ];
+    return VoicePack(
+      id: 'vieneu_nano_$voiceName',
+      name: 'VieNeu Nano — $voiceName',
+      language: 'vi',
+      localeCode: 'vi-VN',
+      description: descParts.isNotEmpty
+          ? descParts.join(' • ')
+          : 'Giọng AI VieNeu v3 Nano chạy 100% offline ngay trên điện thoại.',
+      sizeMb: 269,
+      engineType: VoiceEngineType.vieNeuNanoOffline,
+      remoteVoiceName: voiceName,
+    );
+  }
 
   factory VoicePack.vieNeu({
     required String voiceName,
@@ -134,6 +159,10 @@ class VoiceCatalog {
   ];
 
   static VoicePack byId(String id) {
+    if (id.startsWith('vieneu_nano_')) {
+      final voiceName = id.substring('vieneu_nano_'.length);
+      return VoicePack.vieNeuNano(voiceName: voiceName);
+    }
     if (id.startsWith('vieneu_')) {
       final voiceName = id.substring('vieneu_'.length);
       return VoicePack.vieNeu(voiceName: voiceName);

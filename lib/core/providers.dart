@@ -4,6 +4,7 @@ import 'audio/reader_audio_controller.dart';
 import 'database/app_database.dart';
 import 'models/collection_models.dart';
 import 'models/document_models.dart';
+import 'tts/vieneu_nano_engine.dart';
 import 'tts/vieneu_tts_engine.dart';
 import 'tts/voice_pack_manager.dart';
 import '../features/connectors/document_import_service.dart';
@@ -18,6 +19,10 @@ final vieNeuTtsEngineProvider = Provider<VieNeuTtsEngine>(
   (ref) => VieNeuTtsEngine(),
 );
 
+final vieNeuNanoEngineProvider = Provider<VieNeuNanoOfflineEngine>(
+  (ref) => VieNeuNanoOfflineEngine(),
+);
+
 final documentImportServiceProvider = Provider<DocumentImportService>(
   (ref) => DocumentImportService(),
 );
@@ -27,9 +32,11 @@ final readerAudioProvider =
   final handler = ref.watch(audioHandlerProvider);
   final voiceManager = ref.watch(voicePackManagerProvider);
   final vieNeuEngine = ref.watch(vieNeuTtsEngineProvider);
+  final vieNeuNanoEngine = ref.watch(vieNeuNanoEngineProvider);
   return ReaderAudioController(
     voiceManager: voiceManager,
     vieNeuEngine: vieNeuEngine,
+    vieNeuNanoEngine: vieNeuNanoEngine,
     audioHandler: handler,
   );
 });

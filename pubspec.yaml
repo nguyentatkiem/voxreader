@@ -31,6 +31,7 @@ dependencies:
 
   # On-device TTS & Background Audio
   sherpa_onnx: ^1.10.39
+  flutter_onnxruntime: ^1.10.0
   flutter_tts: ^4.2.2
   just_audio: ^0.9.46
   audio_service: ^0.18.17
@@ -57,3 +58,5 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/
+    - assets/vi_g2p_dict.json
+    - assets/voices_v3_nano.json
